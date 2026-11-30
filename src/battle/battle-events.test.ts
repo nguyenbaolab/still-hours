@@ -32,8 +32,13 @@ const of = <N extends GameEventName>(seen: Seen[], name: N): GameEventMap[N][] =
 
 // ── Pha né ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function runDodge(pattern: Pattern, events: GameEvents, seconds: number, extra: { maxHp?: number; losses?: number } = {}) {
-  const audio = new FakeAudio(5, 0);
+function runDodge(
+  pattern: Pattern,
+  events: GameEvents,
+  seconds: number,
+  extra: { maxHp?: number; losses?: number } = {},
+  audio = new FakeAudio(5, 0),
+) {
   const input = new Input();
   const phase = new DodgePhase(input, audio, 18, pattern, {
     context: soloContext({ events, resident: "r1", round: 2, ...extra }),
@@ -129,12 +134,58 @@ describe("DodgePhase: mistake khi trúng đạn, hp và máu tối đa theo cư 
     expect(of(seen, "mistake")[0]?.maxHp).toBe(32);
   });
 
-  it("đạn không trừ máu (chữ, xao nhãng) không phát mistake; bất tử không phát lần hai trong một nhịp trúng", () => {
+  it("đạn không trừ máu (chữ, xao nhãng) chạm bánh răng cũng không phát mistake", () => {
     const events = new GameEvents();
     const seen = listen(events);
-    const phase = runDodge(empty, events, 30);
+    const audio = new FakeAudio(5, 0);
+    // Bánh răng đứng giữa khung và cầm bút ngay (bút đặt ở giữa), nên cả câu chữ lẫn đạn xao nhãng đều bay tới chạm.
+    const harmless: Pattern = {
+      name: "chữ và xao nhãng",
+      bpm: 120,
+      lengthBeats: 16,
+      loop: true,
+      finish: { kind: "page", drawBeats: 16 },
+      pencil: { x: 0.5, y: 0.5 },
+      events: [
+        { beat: 2, type: "word", from: "left", at: 0.5, phrase: 0 },
+        { beat: 8, type: "distraction", from: "right", at: 0.5 },
+      ],
+    };
+    const phase = runDodge(harmless, events, 60, {}, audio);
     expect(phase.outcome).toBe("won");
+    // Chứng cứ là đã chạm thật: câu được ôm, và đạn xao nhãng làm rơi bút.
+    expect(audio.cues).toContain("wordAbsorb");
+    expect(audio.cues).toContain("pencilDrop");
+    expect(phase.hp).toBe(phase.maxHp);
     expect(of(seen, "mistake")).toHaveLength(0);
+  });
+
+  /** Hai viên đạn cùng đường, bay qua bánh răng đang đứng giữa khung. */
+  const twoShots = (secondBeat: number): Pattern => ({
+    name: "hai viên",
+    bpm: 120,
+    lengthBeats: 16,
+    loop: false,
+    finish: { kind: "length" },
+    events: [4, secondBeat].map((beat) => ({ beat, type: "straight" as const, from: "left" as const, at: 0.5, damage: 4 })),
+  });
+
+  it("bất tử không phát lần hai trong một nhịp trúng; hết bất tử thì viên sau phát mistake", () => {
+    // Cách nhau nửa beat (0,25 giây), ngắn hơn thời gian bất tử.
+    const close = new GameEvents();
+    const closeSeen = listen(close);
+    const closePhase = runDodge(twoShots(4.5), close, 30);
+    expect(closePhase.outcome).toBe("won");
+    expect(of(closeSeen, "mistake")).toHaveLength(1);
+    expect(closePhase.hp).toBe(closePhase.maxHp - 4);
+
+    // Đối chứng: cùng đường đạn nhưng cách 4 beat (2 giây) thì cả hai viên đều trúng.
+    const apart = new GameEvents();
+    const apartSeen = listen(apart);
+    const apartPhase = runDodge(twoShots(8), apart, 30);
+    expect(apartPhase.outcome).toBe("won");
+    expect(of(apartSeen, "mistake")).toHaveLength(2);
+    expect(apartPhase.hp).toBe(apartPhase.maxHp - 8);
   });
 });
 
