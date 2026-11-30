@@ -241,6 +241,41 @@ describe("DisassemblePhase: score khi tháo xong bộ phận, nearWin ở bộ p
   });
 });
 
+describe("DisassemblePhase: nearWin ở máy 3 bộ phận", () => {
+  const three: Mechanism = {
+    name: "ba",
+    bpm: 100,
+    rhythmic: false,
+    parts: [
+      part({ id: "a", x: 0.1, y: 0.2 }),
+      part({ id: "b", x: 0.3, y: 0.2 }),
+      part({ id: "c", x: 0.5, y: 0.2, core: true }),
+    ],
+  };
+
+  it("phát đúng một lần ngay khi còn một bộ phận (tiến độ 2/3, dưới nearWinFraction)", () => {
+    const events = new GameEvents();
+    const seen = listen(events);
+    const r = runner(three, events);
+    r.idle(1);
+    r.tick(true);
+    r.tick(false);
+    expect(r.bench.removed.size).toBe(1);
+    expect(of(seen, "nearWin")).toHaveLength(0);
+    r.tick(true);
+    r.tick(false);
+    expect(r.bench.removed.size).toBe(2);
+    expect(of(seen, "nearWin")).toHaveLength(1);
+    expect(of(seen, "nearWin")[0]).toMatchObject({ resident: "r2", round: 1, phase: "disassemble" });
+    expect(of(seen, "nearWin")[0]?.progress).toBeCloseTo(2 / 3);
+    r.idle(1);
+    r.tick(true);
+    r.tick(false);
+    expect(r.phase.outcome).toBe("done");
+    expect(of(seen, "nearWin")).toHaveLength(1);
+  });
+});
+
 describe("DisassemblePhase: mistake khi bấm sai", () => {
   it("bấm lệch nhịp (máy có nhịp) phát off-beat và không ghi điểm", () => {
     const events = new GameEvents();

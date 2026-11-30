@@ -140,7 +140,11 @@ export class DisassemblePhase implements Scene {
    */
   private trackProgress(heardDt: number): void {
     const value = this.progress;
-    if (!this.nearWinSent && !this.done && value >= HUD_FEEL.nearWinFraction) {
+    // Gần thắng là khi tầng còn đúng một bộ phận: ngưỡng tỉ lệ không dùng được cho tầng 3 bộ phận (2/3 < 0,75).
+    // Tầng chỉ có một bộ phận thì không có mốc "còn một", nên theo ngưỡng tỉ lệ của thao tác đang làm.
+    const { total, done } = stageCounts(this.mechanism, this.bench.removed, this.stage);
+    const near = total > 1 ? total - done === 1 : value >= HUD_FEEL.nearWinFraction;
+    if (!this.nearWinSent && !this.done && near) {
       this.nearWinSent = true;
       this.ctx.events.emit("nearWin", { ...this.place(), progress: value });
     }
