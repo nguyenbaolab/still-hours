@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BATTLE_LAYOUT } from "../data/battle-layout";
 import { DISASSEMBLY_LAYOUT } from "../data/disassembly-feel";
 import { DIALOGUE_FEEL } from "../data/flow-feel";
 import { LAG_CLOCK_FEEL } from "../data/rhythm-feel";
 import { DRAW_FEEL } from "../data/sketch-feel";
 import { GAME_HEIGHT, GAME_WIDTH, GUIDE_SLOT } from "./config";
-import { canvasCssSize, guideSlotCss, pixelArtScale } from "./renderer";
+import { canvasCssSize, pixelArtScale, Renderer } from "./renderer";
 
 function overlaps(
   a: { x: number; y: number; w: number; h: number },
@@ -84,35 +84,91 @@ describe("canvasCssSize", () => {
     expect(frame).toEqual({ x: 116, y: 96, w: 408, h: 168 });
   });
 
-  it("ở bốn kích thước, hộp CSS của guide-slot quy về đúng GUIDE_SLOT", () => {
-    const viewports = [
-      [375, 667],
-      [768, 1024],
-      [1280, 720],
-      [1920, 1080],
-    ] as const;
-    for (const dpr of [1, 2, 3]) {
-      for (const [boxW, boxH] of viewports) {
-        const size = canvasCssSize(boxW, boxH, dpr);
-        expect(size.width).toBeGreaterThan(0);
-        const canvasLeft = (boxW - size.width) / 2;
-        const canvasTop = (boxH - size.height) / 2;
-        const css = guideSlotCss(canvasLeft, canvasTop, size.width, size.height);
-        const sx = size.width / GAME_WIDTH;
-        const sy = size.height / GAME_HEIGHT;
-        expect((css.left - canvasLeft) / sx).toBeCloseTo(GUIDE_SLOT.x, 5);
-        expect((css.top - canvasTop) / sy).toBeCloseTo(GUIDE_SLOT.y, 5);
-        expect(css.width / sx).toBeCloseTo(GUIDE_SLOT.w, 5);
-        expect(css.height / sy).toBeCloseTo(GUIDE_SLOT.h, 5);
-      }
-    }
-  });
-
   it("khung dọc co vừa khít chiều hẹp, không làm tròn xuống thành ô nhỏ", () => {
     // Điện thoại 390×624 css, dpr 3: chiều hẹp là bề ngang. Hệ số nguyên sẽ ra 213 px, còn thiếu một phần ba màn.
     const size = canvasCssSize(390, 624, 3);
     expect(size.width).toBeCloseTo(390, 5);
     expect(size.height).toBeCloseTo(390 * (360 / 640), 5);
     expect(size.scale).toBeGreaterThan(1);
+  });
+});
+
+/**
+ * Dựng `Renderer` thật trên DOM giả: constructor gọi `fit()`, `fit()` gọi `placeGuideSlot()`.
+ * Canvas giả nằm giữa khung như `place-items: center` của `#stage`, kích thước đọc từ style mà `fit()` vừa ghi.
+ * Khung không nằm ở gốc trang, nên toạ độ của ô phải được tính tương đối với khung.
+ */
+function mountRenderer(boxWidth: number, boxHeight: number, dpr: number) {
+  const origin = { left: 13, top: 29 };
+  const frame = {
+    clientWidth: boxWidth,
+    clientHeight: boxHeight,
+    getBoundingClientRect: () => ({ ...origin, width: boxWidth, height: boxHeight }),
+  };
+  const canvas = {
+    width: 0,
+    height: 0,
+    style: { width: "", height: "" },
+    getContext: () => ({}),
+    getBoundingClientRect: () => {
+      const width = parseFloat(canvas.style.width);
+      const height = parseFloat(canvas.style.height);
+      return {
+        left: origin.left + (frame.clientWidth - width) / 2,
+        top: origin.top + (frame.clientHeight - height) / 2,
+        width,
+        height,
+      };
+    },
+  };
+  const slot = { style: { left: "", top: "", width: "", height: "" } };
+  vi.stubGlobal("window", { devicePixelRatio: dpr, addEventListener: () => {} });
+  vi.stubGlobal("document", { getElementById: (id: string) => (id === "guide-slot" ? slot : null) });
+  const renderer = new Renderer(canvas as unknown as HTMLCanvasElement, frame as unknown as HTMLElement);
+  const slotBox = () => ({
+    left: parseFloat(slot.style.left),
+    top: parseFloat(slot.style.top),
+    width: parseFloat(slot.style.width),
+    height: parseFloat(slot.style.height),
+  });
+  return { renderer, frame, slotBox };
+}
+
+/** `unit` là số pixel CSS cho một pixel logic; `left` / `top` là lề của canvas trong khung. Tính tay cho từng màn. */
+function expectSlot(
+  box: { left: number; top: number; width: number; height: number },
+  { unit, left, top }: { unit: number; left: number; top: number },
+): void {
+  expect(box.left).toBeCloseTo(left + GUIDE_SLOT.x * unit, 5);
+  expect(box.top).toBeCloseTo(top + GUIDE_SLOT.y * unit, 5);
+  expect(box.width).toBeCloseTo(GUIDE_SLOT.w * unit, 5);
+  expect(box.height).toBeCloseTo(GUIDE_SLOT.h * unit, 5);
+}
+
+describe("Renderer đặt #guide-slot", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { screen: "vừa khít hệ số 2", w: 1280, h: 720, dpr: 1, unit: 2, left: 0, top: 0 },
+    { screen: "vừa khít hệ số 3", w: 1920, h: 1080, dpr: 1, unit: 3, left: 0, top: 0 },
+    { screen: "ngang có lề hai chiều", w: 1400, h: 800, dpr: 1, unit: 2, left: 60, top: 40 },
+    { screen: "Windows 125%", w: 1536, h: 864, dpr: 1.25, unit: 2.4, left: 0, top: 0 },
+    { screen: "nhỏ hơn độ phân giải logic", w: 320, h: 180, dpr: 1, unit: 0.5, left: 0, top: 0 },
+    { screen: "điện thoại dọc", w: 390, h: 624, dpr: 3, unit: 0.609375, left: 0, top: 202.3125 },
+  ])("$screen ($w×$h, dpr $dpr)", ({ w, h, dpr, unit, left, top }) => {
+    const { slotBox } = mountRenderer(w, h, dpr);
+    expectSlot(slotBox(), { unit, left, top });
+  });
+
+  it("khung đổi cỡ thì fit() đặt lại ô", () => {
+    const { renderer, frame, slotBox } = mountRenderer(1920, 1080, 1);
+    expectSlot(slotBox(), { unit: 3, left: 0, top: 0 });
+
+    frame.clientWidth = 1400;
+    frame.clientHeight = 800;
+    renderer.fit();
+    expectSlot(slotBox(), { unit: 2, left: 60, top: 40 });
   });
 });
