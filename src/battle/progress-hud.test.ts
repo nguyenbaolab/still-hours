@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { GAME_HEIGHT, GAME_WIDTH } from "../core/config";
+import { Input } from "../core/input";
+import type { Renderer } from "../core/renderer";
+import { DISASSEMBLY_FEEL } from "../data/disassembly-feel";
 import { GUIDE_ZONE, HUD_COLOR, HUD_LAYOUT } from "../data/hud-feel";
+import type { Mechanism, Part } from "../data/mechanisms/types";
+import { FakeAudio } from "../testing/sim";
+import { DisassemblePhase } from "./disassemble-phase";
+import { Workbench } from "./mechanism";
 import {
   drawBattleHud,
   drawStar,
   drawStarSummary,
   groupWidth,
   groupX,
+  isHudNearWin,
   overlapsGuideZone,
   starWidth,
   type HudCanvas,
@@ -158,5 +166,108 @@ describe("progress-hud: nội dung", () => {
     const full = recorder();
     drawStarSummary(full.canvas, [3, 2, 1]);
     expect(full.boxes.some((b) => b.label === "6/9 sao")).toBe(true);
+  });
+});
+
+function barFillColor(info: HudInfo): string {
+  const { canvas, boxes } = recorder();
+  drawBattleHud(canvas, info);
+  const bar = HUD_LAYOUT.bar;
+  const fill = boxes.find((b) => b.kind === "rect" && b.y === bar.y && b.h === bar.h && b.color !== HUD_COLOR.barBack);
+  if (!fill) throw new Error("missing progress bar fill rect");
+  return fill.color;
+}
+
+function phaseRenderer(): { renderer: Renderer; boxes: Box[] } {
+  const { canvas, boxes } = recorder();
+  const renderer = {
+    ...canvas,
+    clear() {},
+    rectOutline() {},
+    sprite() {},
+    sprites: { size: () => ({ width: 16, height: 16 }) },
+  };
+  return { renderer: renderer as unknown as Renderer, boxes };
+}
+
+function makePart(id: string, x: number, core = false): Part {
+  return {
+    id,
+    sprite: "screw",
+    x,
+    y: 0.2,
+    hit: { x: x - 0.05, y: 0.15, w: 0.1, h: 0.1 },
+    blockedBy: [],
+    operation: "unhook",
+    core,
+  };
+}
+
+function runDisassemble(parts: Part[]) {
+  const mechanism: Mechanism = { name: "test-mech", bpm: 100, rhythmic: false, parts };
+  const audio = new FakeAudio(5, 0);
+  const input = new Input();
+  const bench = new Workbench(mechanism, DISASSEMBLY_FEEL);
+  const phase = new DisassemblePhase(input, audio, mechanism, bench, 1);
+  const step = (press = false): void => {
+    input.setActionState("test", "confirm", press);
+    input.poll();
+    audio.t += 1 / 60;
+    phase.update();
+  };
+  const renderBarColor = (): string => {
+    const { renderer, boxes } = phaseRenderer();
+    phase.render(renderer, 1);
+    const bar = HUD_LAYOUT.bar;
+    const fill = boxes.find((b) => b.kind === "rect" && b.y === bar.y && b.h === bar.h && b.color !== HUD_COLOR.barBack);
+    if (!fill) throw new Error("missing progress bar fill rect");
+    return fill.color;
+  };
+  return { phase, bench, step, renderBarColor };
+}
+
+describe("progress-hud: nearWin coloring", () => {
+  it("uses barNear at 2/3 when a 3-part stage has 1 part remaining, while keeping 0.75 for dodge", () => {
+    expect(barFillColor({ ...base, progress: 2 / 3 })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 0.75 })).toBe(HUD_COLOR.barNear);
+
+    expect(barFillColor({ ...base, progress: 0, stageParts: { total: 3, done: 0 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 1 / 3, stageParts: { total: 3, done: 1 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 0.6, stageParts: { total: 3, done: 1 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 2 / 3, stageParts: { total: 3, done: 2 } })).toBe(HUD_COLOR.barNear);
+    expect(barFillColor({ ...base, progress: 1, stageParts: { total: 3, done: 3 } })).toBe(HUD_COLOR.barNear);
+    expect(isHudNearWin({ progress: 2 / 3, stageParts: { total: 3, done: 2 } })).toBe(true);
+  });
+
+  it("preserves 0.75 threshold for 1-part, 2-part, and 4-part stages", () => {
+    expect(barFillColor({ ...base, progress: 0.5, stageParts: { total: 1, done: 0 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 0.75, stageParts: { total: 1, done: 0 } })).toBe(HUD_COLOR.barNear);
+
+    expect(barFillColor({ ...base, progress: 0.5, stageParts: { total: 2, done: 1 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 0.75, stageParts: { total: 2, done: 1 } })).toBe(HUD_COLOR.barNear);
+
+    expect(barFillColor({ ...base, progress: 0.5, stageParts: { total: 4, done: 2 } })).toBe(HUD_COLOR.barFill);
+    expect(barFillColor({ ...base, progress: 0.75, stageParts: { total: 4, done: 3 } })).toBe(HUD_COLOR.barNear);
+  });
+
+  it("renders barNear from DisassemblePhase on a 3-part stage at 2/3, and keeps barFill on a 2-part stage at 1/2", () => {
+    const three = runDisassemble([makePart("a", 0.1), makePart("b", 0.3), makePart("c", 0.5, true)]);
+    three.step(true);
+    three.step(false);
+    expect(three.bench.removed.size).toBe(1);
+    expect(three.renderBarColor()).toBe(HUD_COLOR.barFill);
+
+    three.step(true);
+    three.step(false);
+    expect(three.bench.removed.size).toBe(2);
+    expect(three.phase.progress).toBeCloseTo(2 / 3);
+    expect(three.renderBarColor()).toBe(HUD_COLOR.barNear);
+
+    const two = runDisassemble([makePart("a", 0.2), makePart("b", 0.6, true)]);
+    two.step(true);
+    two.step(false);
+    expect(two.bench.removed.size).toBe(1);
+    expect(two.phase.progress).toBeCloseTo(0.5);
+    expect(two.renderBarColor()).toBe(HUD_COLOR.barFill);
   });
 });

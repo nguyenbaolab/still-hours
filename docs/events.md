@@ -50,8 +50,7 @@ Phát khi **tháo xong một bộ phận** (pha tháo, ngay lúc bộ phận r�
 
 ### `nearWin`: gần thắng
 
-Một lần cho mỗi lần chơi một pha, khi tiến độ của pha đạt `HUD_FEEL.nearWinFraction` (0,75). Pha né thua rồi chơi lại thì
-phát lại ở lần chơi lại. Trường kèm: `progress` (0..1), và với pha né `hp`, `maxHp`. Tiến độ tính như thanh tiến độ trên màn:
+Emitted once per phase play: in dodge phase and single-part disassembly stages, when progress reaches `HUD_FEEL.nearWinFraction` (0.75); in multi-part disassembly stages (such as 3-part stages), when exactly 1 part remains in the stage (`total - done === 1`, e.g. 2/3 on a 3-part stage). Replaying a dodge round after losing resets and emits `nearWin` again on the retry. Payload: `progress` (0..1), plus `hp` and `maxHp` in dodge phase. Progress matches the on-screen progress bar:
 
 - pha né `length`: beat nghe được / `lengthBeats`; `page` (Linh): số beat đã vẽ / `drawBeats` hoặc đồng hồ tự khép trang, cái nào
   xa hơn; `exit` (boss): số vòng đã qua (kể cả lần thua trước) / số vòng khe cửa mở hẳn;

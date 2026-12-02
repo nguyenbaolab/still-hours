@@ -21,6 +21,8 @@ export interface HudInfo {
   stars: readonly number[];
   /** Tiến độ của pha hiện tại, 0..1. */
   progress: number;
+  /** Optional disassembly stage part counts (`total`, `done`) for per-stage near-win coloring. */
+  stageParts?: { total: number; done: number } | undefined;
   /** Gợi ý đang hiện (rỗng = không có) và độ đậm 0..1. */
   hints: readonly string[];
   hintAlpha: number;
@@ -79,6 +81,18 @@ export function groupX(index: number, rounds: number): number {
   return right - (rounds - index) * width - (rounds - 1 - index) * HUD_LAYOUT.groupGap;
 }
 
+/**
+ * Whether the progress bar should highlight in `HUD_COLOR.barNear`.
+ * Three-part disassembly stages turn near-win when 1 part remains (`total === 3 && total - done === 1`),
+ * matching `DisassemblePhase`; dodge and 1-2 part stages keep the raw `HUD_FEEL.nearWinFraction` threshold.
+ */
+export function isHudNearWin(info: Pick<HudInfo, "progress" | "stageParts">): boolean {
+  const progress = Math.min(1, Math.max(0, info.progress));
+  if (progress >= HUD_FEEL.nearWinFraction) return true;
+  const stage = info.stageParts;
+  return stage !== undefined && stage.total === 3 && stage.total - stage.done === 1;
+}
+
 export function drawBattleHud(canvas: HudCanvas, info: HudInfo): void {
   const { bar } = HUD_LAYOUT;
   canvas.setAlpha(1);
@@ -92,7 +106,7 @@ export function drawBattleHud(canvas: HudCanvas, info: HudInfo): void {
   // Thanh tiến độ, và vạch ở các mốc.
   const progress = Math.min(1, Math.max(0, info.progress));
   canvas.rect(bar.x, bar.y, bar.w, bar.h, HUD_COLOR.barBack);
-  canvas.rect(bar.x, bar.y, Math.round(bar.w * progress), bar.h, progress >= HUD_FEEL.nearWinFraction ? HUD_COLOR.barNear : HUD_COLOR.barFill);
+  canvas.rect(bar.x, bar.y, Math.round(bar.w * progress), bar.h, isHudNearWin(info) ? HUD_COLOR.barNear : HUD_COLOR.barFill);
   for (const mark of HUD_FEEL.milestones) {
     canvas.rect(bar.x + Math.round(bar.w * mark) - 1, bar.y - 2, 2, bar.h + 4, HUD_COLOR.label);
   }

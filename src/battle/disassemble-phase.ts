@@ -242,6 +242,7 @@ export class DisassemblePhase implements Scene {
       rounds: this.ctx.rounds,
       stars: this.ctx.stars,
       progress: this.progress,
+      stageParts: stageCounts(this.mechanism, this.bench.removed, this.stage),
       hints: this.hints(),
       hintAlpha: Math.min(1, Math.max(0, (this.idle - HUD_FEEL.idleSeconds) / HUD_FEEL.hintFadeSeconds)),
       banner: showBanner ? { round: this.stage, stars: won, alpha: Math.min(1, bannerLeft / 0.5) } : undefined,

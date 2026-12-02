@@ -16,7 +16,7 @@ export const GAME_EVENTS = {
   score: "score",
   /** Làm sai: bị đạn trúng ở pha né, hoặc bấm sai ở pha tháo (lệch nhịp, bấm bộ phận còn bị chặn). */
   mistake: "mistake",
-  /** Gần thắng: pha hiện tại đã đi được ≥ `HUD_FEEL.nearWinFraction`. Mỗi lần chơi một pha chỉ phát một lần. */
+  /** Near win: emitted once per phase play—at `HUD_FEEL.nearWinFraction` (0.75) in dodge or single-part disassembly stages, or when 1 part remains in multi-part disassembly stages. */
   nearWin: "nearWin",
   /** Kẹt lâu: thua nhiều lần cùng một lượt né, hoặc không tiến bộ gì lâu ở pha tháo. */
   stuck: "stuck",
